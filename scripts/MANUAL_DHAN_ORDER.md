@@ -62,3 +62,44 @@ https://docs.dhanhq.co/markdown/api/v2/orders/place-order.md
 
 Tests use `httpx.MockTransport` only. No actual order submission was executed
 as part of development.
+
+## Quote-driven paper-fill follower (user-run only)
+
+`follow_adanient_once.py` implements the requested quote-driven one-share test.
+It is separate from all service entry points and has NOT been started, armed,
+scheduled or deployed. You must first arrange Dhan-whitelisted static egress
+for the machine where you choose to run it.
+
+Preview runner:
+
+```sh
+.venv/bin/python scripts/follow_adanient_once.py --max-price YOUR_MAXIMUM
+```
+
+To arm it yourself, add `--submit` and type the displayed confirmation. The
+maximum is a ceiling, not the chosen order price. The runner waits for the first
+BUY fill of **ADANIENT signal #23 only**, reads a fresh two-sided Dhan quote and
+uses its best ask as the one-share CNC DAY limit price, provided it is below
+that ceiling. It does not buy other stocks, follow future ADANIENT signals,
+change funds/reservations, or submit live sells. The terminal/process and network
+must remain running; Ctrl-C stops waiting. No persistent scheduler is installed.
+
+The test expires at 15:15 IST on 1 December 2026. A paper fill older than 60 seconds,
+an already-exited cycle, stale/crossed/missing depth, an expensive quote or a broker
+error stops the runner without silently resubmitting. A terminal paper entry is
+not replayed. Quote fetch failures are not retried by this runner. The same local
+attempt file as the manual script prevents those two paths from sending separate
+orders. This is one local guard, not global broker idempotency across copies.
+
+Paper filling is the trigger; the actual broker order follows it and cannot
+retroactively obtain the exact paper fill or 09:15 opening price. A quote-driven
+limit might remain pending if the ask moves. DAY validity leaves an unfilled
+order pending with Dhan until filled/cancelled/expired; the runner does not cancel
+it when the paper cycle exits. Inspect/manage that order and any real share in
+Dhan. A paper exit never sells the live share. Only an acknowledged broker order
+and subsequent broker trade record establish actual execution.
+
+This runner reads the cloud paper ledger and shared credentials, but never writes
+to either. Its only trading write is the user-armed, once-only order POST. It does
+not turn the existing SBSM paper worker into a live worker. IP whitelisting and
+static egress remain prerequisites; adding the code does not provision them.
