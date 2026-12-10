@@ -111,3 +111,11 @@ test('Breeze stream setup message is shown when no quote is available',async()=>
   vm.runInContext('html=marketDataCard({providers:{breeze:true},feed_mode:"breeze",breeze_session:{account_linked:true}})',ctx);
   assert.doesNotMatch(ctx.html,/id="breeze-account"/);
 });
+
+test('saved Breeze session is distinguished from a login prompt',()=>{
+ const ctx=context(()=>{});
+ vm.runInContext('html=marketDataCard({providers:{breeze:true},feed_mode:"breeze",breeze_session:{account_linked:true,saved_session:true}})',ctx);
+ assert.match(ctx.html,/Reconnect Breeze/);
+ assert.match(ctx.html,/Breeze session is saved/);
+ assert.doesNotMatch(ctx.html,/No usable Breeze session/);
+});

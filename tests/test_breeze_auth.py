@@ -193,3 +193,49 @@ def test_simultaneous_callbacks_commit_only_once(system, monkeypatch):
             return 'rejected'
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(lambda _:finish(),range(2)))==['rejected','saved']
+
+
+@pytest.mark.parametrize('method,field',[('GET','API_Session'),('GET','apisession'),('POST','API_Session'),('POST','apisession')])
+def test_breeze_query_and_form_callback_formats(system, monkeypatch, method, field):
+    engine,clock,calendar=system;configure(engine)
+    engine.settings.session_cookie_secure=True
+    monkeypatch.setattr(auth,'verify_session',verify)
+    app=create_app(engine.settings,engine.db,calendar,clock)
+    with TestClient(app,base_url='https://testserver') as c:
+        started=c.post('/auth/breeze/start',headers={'Authorization':'Bearer '+'a'*40},json={'account_id':'EXPECTED'})
+        assert started.status_code==200
+        assert 'SameSite=none' in started.headers['set-cookie'] and 'Secure' in started.headers['set-cookie']
+        if method=='GET':response=c.get('/auth/breeze/callback',params={field:'new-session'},follow_redirects=False)
+        else:response=c.post('/auth/breeze/callback',data={field:'new-session'},follow_redirects=False)
+        assert response.status_code==303 and 'breeze=connected' in response.headers['location']
+        assert 'new-session' not in str(response.headers)+response.text
+        assert auth.effective_settings(engine.settings,engine.db,clock()).breeze_session_token.get_secret_value()=='new-session'
+        assert c.get('/auth/breeze/callback?apisession=new-session',follow_redirects=False).headers['location']=='/?breeze=failed#system'
+
+
+@pytest.mark.parametrize('query,data',[
+    ('API_Session=a&apisession=b',None),
+    ('apisession=a&apisession=b',None),
+    ('apisession=a',{'API_Session':'b'}),
+    ('',{'API_Session':''}),
+])
+def test_ambiguous_callback_formats_never_verify_or_store(system,monkeypatch,query,data):
+    engine,clock,calendar=system;configure(engine)
+    monkeypatch.setattr(auth,'verify_session',verify)
+    app=create_app(engine.settings,engine.db,calendar,clock)
+    with TestClient(app) as c:
+        c.post('/auth/breeze/start',headers={'Authorization':'Bearer '+'a'*40},json={'account_id':'EXPECTED'})
+        monkeypatch.setattr(auth,'verify_session',lambda *_:pytest.fail('ambiguous tokens reached broker'))
+        path='/auth/breeze/callback?'+query
+        r=c.post(path,data=data,follow_redirects=False) if data is not None else c.get(path,follow_redirects=False)
+        assert 'breeze=failed' in r.headers['location']
+        assert not auth.health(engine.settings,engine.db,clock())['saved_session']
+
+
+def test_cross_site_form_without_challenge_cannot_install_session(system,monkeypatch):
+    engine,clock,calendar=system;configure(engine)
+    monkeypatch.setattr(auth,'verify_session',lambda *_:pytest.fail('unbound callback reached broker'))
+    with TestClient(create_app(engine.settings,engine.db,calendar,clock)) as c:
+        r=c.post('/auth/breeze/callback',data={'API_Session':'attacker'},follow_redirects=False)
+        assert 'breeze=failed' in r.headers['location']
+        assert not auth.health(engine.settings,engine.db,clock())['account_linked']

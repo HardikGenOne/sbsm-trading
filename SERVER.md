@@ -431,7 +431,11 @@ References (verified 11 December 2026):
 - https://www.icicidirect.com/futures-and-options/api/breeze/article/what-is-a-session-key-and-how-to-generate-it-for-using-breezeapi
 
 Daily-login security: authenticated/CSRF-protected start creates a ten-minute,
-one-use hashed challenge, sent only in an HttpOnly SameSite=Lax callback cookie.
+one-use hashed challenge, sent only in an HttpOnly, Secure SameSite=None callback cookie in production
+(local HTTP uses Lax). This supports Breeze cross-site form POSTs; the dashboard
+admin session remains SameSite=Strict. Both URL query and form-encoded POST
+returns support API_Session and apisession. Multiple tokens, including conflicting
+query/form or alias values, are rejected before broker verification.
 Breeze does not document OAuth state echoing, so no such behavior is assumed.
 Returned sessions must match the account specified by the administrator at
 login start or verified from the existing administrator-configured seed. Wrong accounts, expired/replayed callbacks and

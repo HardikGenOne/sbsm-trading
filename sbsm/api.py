@@ -3,6 +3,7 @@ import hmac
 import json
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qsl
 import uuid
 
 import httpx
@@ -105,19 +106,30 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         response.set_cookie(breeze_auth.FLOW_COOKIE, nonce, max_age=600, httponly=True,
-                            secure=settings.session_cookie_secure, samesite="lax", path=breeze_auth.CALLBACK_PATH)
+                            secure=settings.session_cookie_secure, samesite=breeze_auth.flow_samesite(settings), path=breeze_auth.CALLBACK_PATH)
         origin = settings.dashboard_base_url or settings.public_base_url
         return {"login_url": url, "callback_url": origin.rstrip("/") + breeze_auth.CALLBACK_PATH}
 
-    @app.get("/auth/breeze/callback")
-    def breeze_login_callback(request: Request):
+    @app.api_route("/auth/breeze/callback", methods=["GET", "POST"])
+    async def breeze_login_callback(request: Request):
         from . import breeze_auth
         result = "connected"
         try:
-            tokens = request.query_params.getlist("API_Session")
-            if len(tokens) != 1:
-                raise ValueError("Invalid callback")
-            breeze_auth.complete(settings, db, request.cookies.get(breeze_auth.FLOW_COOKIE), tokens[0], clock())
+            pairs = list(request.query_params.multi_items())
+            if request.method == "POST":
+                if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded":
+                    raise ValueError("Unsupported Breeze callback format")
+                body = bytearray()
+                async for chunk in request.stream():
+                    body.extend(chunk)
+                    if len(body) > 16384:
+                        raise ValueError("Breeze callback too large")
+                pairs.extend(parse_qsl(body.decode("utf-8"), keep_blank_values=True, max_num_fields=32))
+            token = breeze_auth.callback_token(pairs)
+            # HTTP/SQL are synchronous; keep liveness/webhook handling responsive.
+            from starlette.concurrency import run_in_threadpool
+            await run_in_threadpool(breeze_auth.complete, settings, db,
+                                    request.cookies.get(breeze_auth.FLOW_COOKIE), token, clock())
         except ValueError:
             result = "failed"
         # Never reflect session tokens, callback input or broker errors in HTML,
@@ -125,7 +137,7 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
         origin = (settings.dashboard_base_url or settings.public_base_url).rstrip("/")
         response = RedirectResponse(origin + "/?breeze=" + result + "#system", status_code=303)
         response.delete_cookie(breeze_auth.FLOW_COOKIE, path=breeze_auth.CALLBACK_PATH,
-                               secure=settings.session_cookie_secure, httponly=True, samesite="lax")
+                               secure=settings.session_cookie_secure, httponly=True, samesite=breeze_auth.flow_samesite(settings))
         return response
 
     @app.exception_handler(OperationalError)

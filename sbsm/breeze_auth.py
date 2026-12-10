@@ -25,6 +25,23 @@ from .models import BreezeCredential, BreezeLogin
 FLOW_COOKIE = 'sbsm_breeze_flow'
 CALLBACK_PATH = '/auth/breeze/callback'
 LIFETIME_MS = 10 * 60_000
+SESSION_FIELDS = {'API_Session', 'apisession'}
+
+
+def callback_token(pairs):
+    """Accept known Breeze returns; reject duplicates across query/form/aliases."""
+    tokens = [value for key, value in pairs if key in SESSION_FIELDS]
+    if len(tokens) != 1 or not tokens[0]:
+        raise ValueError('Breeze callback did not contain exactly one session.')
+    return tokens[0]
+
+
+def flow_samesite(settings):
+    # The broker may return a cross-site form POST. This short-lived, path-
+    # scoped challenge must accompany it. The admin session stays Strict;
+    # every callback still requires a matching verified broker account.
+    return 'none' if settings.session_cookie_secure else 'lax'
+
 
 
 def digest(value):
