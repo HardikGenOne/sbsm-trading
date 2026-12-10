@@ -343,3 +343,75 @@ set a fresh active seed or securely transfer the current stored token to Render.
 The nightly Codex reminders should be removed only after a real renewal and
 shared-token verification succeed. Trading fills still require a fresh usable
 market quote; successful token renewal alone does not establish fill readiness.
+
+## ICICI Breeze market data (paper execution only)
+
+Breeze is an additional provider; Dhan and Kite remain available. TradingView
+signal validation, FIFO allocation, paper accounting, session waits and matching
+exits are unchanged. This adapter exposes no order or portfolio mutation API.
+It does not launch either of the separate historical one-share Dhan test scripts.
+
+In Render → SBSM service → Environment add three secret variables:
+
+```
+SBSM_BREEZE_API_KEY=<AppKey from the Breeze app>
+SBSM_BREEZE_API_SECRET=<secret key from the same app>
+SBSM_BREEZE_SESSION_TOKEN=<fresh API session token from the Breeze login>
+```
+
+Use the authenticated ICICIdirect Breeze portal to create/select your app and
+complete its login/session-token flow. Do not use your account password, OTP or
+TOTP seed as any of these fields. Do not paste secrets in chat or enter them in
+frontend settings. Keep Kite/Dhan credentials if you want those options.
+Save and redeploy Render after adding or replacing the session token. For local
+runs put the same variables in ignored `.env`; the example files contain empty
+placeholders only. No credential is committed or sent to the browser.
+
+Breeze requires its own short-lived login session. The Dhan renewal manager
+cannot renew Breeze sessions. Generate a fresh Breeze session through ICICIdirect
+when required, update `SBSM_BREEZE_SESSION_TOKEN` and redeploy. Do not set
+`SBSM_FEED_MODE=breeze` expecting it to override an existing saved provider:
+the SQL FeedPreference wins. Choose Breeze in the dashboard after configuration.
+
+Then open System health → Market data, select ICICI Breeze and press Set active
+provider. The worker starts one read-only Socket.IO stream for all 20 stocks.
+After a few seconds use Test quote for ICICIBANK or another approved symbol.
+The active-feed label, stream health, freshness and two-sided quote are separate
+checks; CONFIGURED only confirms nonempty credential fields. Outside market
+hours a connection may succeed with no fresh quote, so verify fills during a
+continuous NSE session without inventing a signal. Existing positions and pending
+orders use the newly selected provider once its fresh quotes pass engine checks.
+
+Implementation: CustomerDetails GET uses the AppKey and browser session to obtain
+socket user/session credentials, as in ICICI's official SDK. The secret is stored
+privately for the standard three-field app configuration; no signed trading REST
+request is made. Session rejections expose a safe AUTH_REQUIRED status. A
+background worker retries authentication/setup failures at most every five
+minutes, reconnects a disconnected stream after backoff, and resubscribes all
+symbols. No rapid REST quote polling or automatic cross-provider fallback occurs.
+
+The NSE security master maps ExchangeCode to SBSM symbols and ShortName, token
+and rupee tick size. All 20 mappings must be unique and complete. The level-one
+NSE equity packet supplies bid/ask, sizes, LTP and the last-trade epoch. Invalid,
+zero-sized, crossed, stale or future-dated quotes are rejected. Observation time
+is the original packet receive time, not dashboard refresh time. Market cache
+files contain disposable quotes and safe status only; credentials form a cache
+fingerprint, never file contents. Cache and writer lease are host-local: API and
+worker must share a filesystem, as in the existing Render supervised service.
+
+Disconnects clear usable quotes; stale worker heartbeat also invalidates the
+cache. Credential rotation changes the cache identity. Only the worker starts
+a socket; dashboard quote tests read the shared snapshots. Keep this architecture
+when moving to a VPS; multiple independent replicas need a distributed feed
+service/cache instead. A single provider selection does not transfer real broker
+holdings, funds or orders. No live order implementation is part of this change.
+
+References (verified 11 December 2026):
+- https://api.icicidirect.com/breezeapi/documents/index.html
+- https://github.com/Idirect-Tech/Breeze-Python-SDK
+- https://www.icicidirect.com/futures-and-options/api/breeze/article/what-is-a-session-key-and-how-to-generate-it-for-using-breezeapi
+
+Verification limits: symbol master was checked against the live public file;
+authentication, subscription, quote handling and paper-fill compatibility were
+mock-tested. An actual authenticated Breeze session and live streaming quote
+still require credentials and must not be claimed verified before that check.

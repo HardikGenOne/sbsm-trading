@@ -77,3 +77,20 @@ test('waiting signals display their next session without changing the stored out
   assert.equal(ctx.signalOutcome({status:'EXPIRED',reason:'ENTRY_EXPIRED'}),'EXPIRED');
   assert.equal(ctx.signalOutcome({status:'FILLED',reason:null}),'FILLED');
 });
+
+test('Breeze appears alongside Dhan and Kite with private credential instructions',()=>{
+  const ctx=context(()=>{});
+  vm.runInContext('html=marketDataCard({providers:{breeze:false,dhan:true,kite:true},feed_mode:"dhan"})',ctx);
+  for(const provider of ['breeze','dhan','kite'])assert.match(ctx.html,new RegExp('option value="'+provider+'"'));
+  assert.match(ctx.html,/SBSM_BREEZE_API_KEY/);
+  assert.match(ctx.html,/SBSM_BREEZE_API_SECRET/);
+  assert.match(ctx.html,/SBSM_BREEZE_SESSION_TOKEN/);
+  assert.match(ctx.html,/Active paper feed · Dhan/);
+});
+
+test('Breeze stream setup message is shown when no quote is available',async()=>{
+  const ctx=context(async()=>({provider:'breeze',symbol:'ICICIBANK',quote:null,message:'Select Breeze as the active provider to start its worker stream.'}));
+  ctx.elements['market-provider'].value='breeze';
+  await ctx.exercise();
+  assert.match(ctx.snapshot().result,/BREEZE.*Select Breeze as the active provider/);
+});

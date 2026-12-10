@@ -118,7 +118,7 @@ function ledgerTable() {
 }
 function systemView() {
   const r=state.data.readiness;
-  return `<div class="notice">${state.source==="demo"?"You are viewing example checks, not the running server. Switch to your paper account for actual health.":"Readiness verifies live-data paper execution. It does not prove TradingView delivery or guarantee that an individual entry has sufficient funds."}</div><div class="dashboard-grid"><article class="card"><div class="card-heading"><div><h2>Readiness checks</h2><p class="card-subtitle">${state.source==="demo"?"Sandbox environment":r.ready_for_new_entries?"Ready for live-data paper entries":"Some checks are blocked or waiting"}</p></div>${badge(r.ready_for_new_entries?"PASS":"WAITING")}</div><div class="health-list">${r.checks.map(c=>`<div class="health-row"><div><h3>${h(human(c.name))}</h3><p>${h(c.message)}</p></div>${badge(c.status)}</div>`).join("")}</div></article><article class="card"><div class="card-heading"><div><h2>Strategy configuration</h2><p class="card-subtitle">Agreed portfolio rules</p></div></div><div class="config-list">${[["Execution","Paper only"],["Market data", {kite:"Kite",dhan:"Dhan",manual:"Manual"}[r.feed_mode] || "—"],["Stock universe","20 NSE equities"],["Signal timeframe","2 hours"],["Per-trade allocation","12% of realized pool"],["Position limit","One per stock"],["Overnight holding","Enabled"],["Automatic stop-loss","None"],["Exit rule","Matching sell signal"],["Closed-session signals","Wait for next session"]].map(([key,value])=>`<div class="config-item"><span>${key}</span><strong>${value}</strong></div>`).join("")}</div></article></div>${receiverCard()}${marketDataCard(r)}${notificationCard()}${testAlertsCard()}`;
+  return `<div class="notice">${state.source==="demo"?"You are viewing example checks, not the running server. Switch to your paper account for actual health.":"Readiness verifies live-data paper execution. It does not prove TradingView delivery or guarantee that an individual entry has sufficient funds."}</div><div class="dashboard-grid"><article class="card"><div class="card-heading"><div><h2>Readiness checks</h2><p class="card-subtitle">${state.source==="demo"?"Sandbox environment":r.ready_for_new_entries?"Ready for live-data paper entries":"Some checks are blocked or waiting"}</p></div>${badge(r.ready_for_new_entries?"PASS":"WAITING")}</div><div class="health-list">${r.checks.map(c=>`<div class="health-row"><div><h3>${h(human(c.name))}</h3><p>${h(c.message)}</p></div>${badge(c.status)}</div>`).join("")}</div></article><article class="card"><div class="card-heading"><div><h2>Strategy configuration</h2><p class="card-subtitle">Agreed portfolio rules</p></div></div><div class="config-list">${[["Execution","Paper only"],["Market data", {kite:"Kite",dhan:"Dhan",breeze:"ICICI Breeze",manual:"Manual"}[r.feed_mode] || "—"],["Stock universe","20 NSE equities"],["Signal timeframe","2 hours"],["Per-trade allocation","12% of realized pool"],["Position limit","One per stock"],["Overnight holding","Enabled"],["Automatic stop-loss","None"],["Exit rule","Matching sell signal"],["Closed-session signals","Wait for next session"]].map(([key,value])=>`<div class="config-item"><span>${key}</span><strong>${value}</strong></div>`).join("")}</div></article></div>${receiverCard()}${marketDataCard(r)}${notificationCard()}${testAlertsCard()}`;
 }
 function receiverCard(signalOnly=false) {
   if (state.source !== "account") return "";
@@ -131,8 +131,8 @@ const marketForm = {provider: "dhan", symbol: "ICICIBANK", result: "", busy: fal
 
 function marketDataCard(readiness) {
   if (state.source !== "account" || !readiness.providers) return "";
-  const names = {kite: "Kite", dhan: "Dhan", manual: "Manual"};
-  const providers = ["dhan", "kite"];
+  const names = {kite: "Kite", dhan: "Dhan", breeze: "ICICI Breeze", manual: "Manual"};
+  const providers = ["breeze", "dhan", "kite"];
   const options = providers.map(provider => `<option value="${provider}" ${(marketForm.provider || readiness.feed_mode) === provider ? "selected" : ""}>${names[provider]}</option>`).join("");
   const status = providers.map(provider => `<div class="health-row"><strong>${names[provider]}</strong>${badge(readiness.providers[provider] ? "CONFIGURED" : "MISSING CREDENTIALS")}</div>`).join("");
   return `<article class="card"><div class="card-heading"><div><h2>Market data</h2><p class="card-subtitle">Active paper feed · ${h(names[readiness.feed_mode] || "—")}</p></div></div>
@@ -141,7 +141,8 @@ function marketDataCard(readiness) {
     <button class="button secondary" id="market-activate" ${marketForm.busy ? "disabled" : ""}>Set active provider</button></div>
     <div><label for="market-symbol">SBSM stock</label> <input id="market-symbol" ${marketForm.busy ? "disabled" : ""} value="${h(marketForm.symbol)}" maxlength="36">
     <button class="button secondary" id="market-test" ${marketForm.busy ? "disabled" : ""}>Test quote</button></div>
-    <p id="market-result" role="status">${h(marketForm.result || "Test the selected provider for its latest price and market depth.")}</p></div></article>`;
+    <p>Breeze setup: in Render → SBSM service → Environment, add <code>SBSM_BREEZE_API_KEY</code>, <code>SBSM_BREEZE_API_SECRET</code> and <code>SBSM_BREEZE_SESSION_TOKEN</code>, then save and redeploy. Generate a fresh session token through ICICIdirect when it expires. Keep credentials out of chat.</p>
+    <p id="market-result" role="status">${h(marketForm.result || "Test the selected provider for its latest price and market depth. For Breeze, set it active first to start streaming.")}</p></div></article>`;
 }
 
 function testAlertsCard() {
@@ -295,7 +296,7 @@ document.addEventListener("click",async event=>{
         }
         const q = data.quote;
         showResult(q ? `${data.provider.toUpperCase()} · ${data.symbol} · LTP ₹${q.last_price} · Bid ₹${q.bid} × ${q.bid_quantity} · Ask ₹${q.ask} × ${q.ask_quantity} · ${date(q.asof_ms)} IST · ${data.fresh ? "Fresh" : "Stale"}` :
-          `${data.provider.toUpperCase()} · ${data.symbol} · No usable two-sided quote. Check market hours and data access.`);
+          `${data.provider.toUpperCase()} · ${data.symbol} · ${data.message || "No usable two-sided quote. Check market hours and data access."}`);
       }
     } catch (error) { showResult(["TimeoutError","AbortError"].includes(error.name) ? "The server is taking longer than expected to respond. The form is preserved; try again shortly." : error.message); }
     finally {

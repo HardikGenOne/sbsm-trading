@@ -49,8 +49,13 @@ def main():
                         feed.close()
                     provider, feed_identity = selection[0], identity
                     feed = quote_feed(runtime_settings, provider) if feed_configured(runtime_settings, provider) else None
+                    if provider == "breeze" and feed is not None:
+                        feed.start()
                     if provider == 'dhan' and feed is not None:
                         warmup_pending = not warm_dhan(engine, feed, selection)
+                if provider == "breeze":
+                    from .breeze import record_health
+                    record_health(engine)
                 # Every Dhan worker startup/switch attempts the bounded read-only
                 # warm-up before admitting receipts. Failed tests never drop them.
                 drain_inbox(engine)
@@ -58,7 +63,7 @@ def main():
                 if feed is not None and calendar.is_open(now_ms()):
                     # A single read-only probe keeps feed readiness observable before
                     # the first signal; never synthesize an entry just to test access.
-                    symbols = list(SYMBOLS) if provider == "dhan" else (engine.watch_symbols() or ["ICICIBANK"])
+                    symbols = list(SYMBOLS) if provider in ("dhan", "breeze") else (engine.watch_symbols() or ["ICICIBANK"])
                     quotes = feed.fetch(symbols)
                     for quote in quotes:
                         engine.quote(quote, provider, selection=selection, observed_ms=getattr(feed, "observed_ms", None))

@@ -66,3 +66,9 @@ def test_dhan_rotation_isolated_postgres(postgres_system):
 def test_dhan_lease_isolated_postgres(postgres_system):
     from test_dhan_auth import test_second_worker_cannot_renew_while_first_is_in_flight
     test_second_worker_cannot_renew_while_first_is_in_flight(postgres_system)
+
+
+def test_breeze_feed_keeps_postgres_accounting(postgres_system, tmp_path):
+    from test_breeze import test_breeze_quotes_fill_only_when_active_and_match_existing_paper_rules
+    postgres_system[0].settings.market_cache_dir = tmp_path / 'market-cache'
+    test_breeze_quotes_fill_only_when_active_and_match_existing_paper_rules(postgres_system)

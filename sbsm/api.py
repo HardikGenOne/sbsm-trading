@@ -199,7 +199,7 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
         return readiness_report(engine)
 
     class FeedSelection(BaseModel):
-        provider: Literal["kite", "dhan"]
+        provider: Literal["kite", "dhan", "breeze"]
 
     @app.post("/controls/market-data", dependencies=[Depends(admin)])
     def select_market_data(selection: FeedSelection):
@@ -209,7 +209,7 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
         return {"feed_mode": selection.provider}
 
     @app.get("/api/market-data/quote", dependencies=[Depends(admin)])
-    def test_market_data(provider: Literal["kite", "dhan"], symbol: str = Query(max_length=36)):
+    def test_market_data(provider: Literal["kite", "dhan", "breeze"], symbol: str = Query(max_length=36)):
         symbol = symbol.strip().upper().removeprefix("NSE:")
         if symbol == "BAJAJ-AUTO":
             symbol = "BAJAJ_AUTO"
@@ -241,6 +241,10 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
         finally:
             feed.close()
         if not quotes:
+            if provider == "breeze":
+                from .breeze import stream_health
+                status = stream_health(settings)
+                return {"provider": provider, "symbol": symbol, "quote": None, "message": status["message"], "stream_status": status["status"]}
             return {"provider": provider, "symbol": symbol, "quote": None}
         quote = quotes[0]
         age_ms = clock() - quote.asof_ms

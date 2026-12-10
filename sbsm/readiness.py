@@ -24,12 +24,17 @@ def report(engine):
             Quote.source == provider, Quote.observed_ms >= selected_ms,
         ).order_by(Quote.asof_ms.desc()).limit(1))
     runtime_settings = effective_settings(settings, engine.db)
-    providers = {name: feed_configured(runtime_settings, name) for name in ("kite", "dhan")}
+    providers = {name: feed_configured(runtime_settings, name) for name in ("kite", "dhan", "breeze")}
     auth = dhan_auth_health(settings, engine.db, now)
     if provider == "dhan" and auth["enabled"]:
         add("dhan_token_renewal", auth["status"], auth["message"])
+    breeze_status = None
+    if provider == "breeze":
+        from .breeze import stream_health
+        breeze_status = stream_health(settings)
+        add("breeze_stream", "PASS" if breeze_status["status"] == "CONNECTED" else "BLOCKED" if breeze_status["status"] in ("AUTH_REQUIRED", "ERROR") else "WAITING", breeze_status["message"])
     if provider == "manual":
-        add("feed", "BLOCKED", "Manual quotes are synthetic. Select Kite or Dhan for live-data paper trading.")
+        add("feed", "BLOCKED", "Manual quotes are synthetic. Select Kite, Dhan or Breeze for live-data paper trading.")
     elif not providers[provider]:
         add("feed", "BLOCKED", f"Configure credentials for {provider.title()} on the server.")
     else:
@@ -70,6 +75,7 @@ def report(engine):
         "feed_mode": provider,
         "providers": providers,
         "dhan_startup": startup,
+        "breeze_stream": breeze_status,
         "dhan_token_renewal": auth,
         "ready_for_new_entries": all(check["status"] == "PASS" for check in checks),
         "checks": checks,

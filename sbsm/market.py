@@ -148,6 +148,8 @@ class KiteQuotes:
 def feed_configured(settings, provider):
     if provider == "kite":
         return bool(settings.kite_api_key.get_secret_value() and settings.kite_access_token.get_secret_value())
+    if provider == "breeze":
+        return all(getattr(settings, name).get_secret_value() for name in ("breeze_api_key", "breeze_api_secret", "breeze_session_token"))
     if provider == "dhan":
         return bool(settings.dhan_client_id.get_secret_value() and settings.dhan_access_token.get_secret_value())
     return False
@@ -161,4 +163,7 @@ def quote_feed(settings, provider=None):
         from .dhan import DhanQuotes
 
         return DhanQuotes(settings)
+    if provider == "breeze":
+        from .breeze import BreezeQuotes
+        return BreezeQuotes(settings)
     return None
