@@ -87,3 +87,31 @@ were skipped in this standard run). This includes 20 Dhan auth tests, with a
 new regression case for the observed live response shape. All nine isolated Postgres scenarios had passed across runs after
 rerunning a transient dropped-connection failure; the two Dhan Postgres checks
 were repeated successfully after the response-recovery fix.
+
+## ICICI Breeze integration — 11 December 2026
+
+Implementation commit `2f2ae3609040d6cdce5da52e1f6c0d22f5d247e9` is deployed to
+Render (`dep-dcdhpic0916s739j8i6g`, successful) and Vercel
+(`dpl_3i7qYgoumuwUQEpoyqPfAYfBnk1S`, READY, production alias verified).
+The public app assets include ICICI Breeze, Dhan, Kite and Render credential
+setup guidance. Production `/api/readiness` returned all three provider keys;
+Breeze is currently unconfigured and Dhan remains selected. An authenticated
+Breeze quote test safely returned HTTP 409 (credentials missing).
+
+Render's expired login was renewed through its official device flow. No broker
+credentials were entered or printed. Before/after SQL snapshots confirmed that
+cash, reserves, unsettled funds, realized P&L, position/order/fill/ledger counts
+and selected provider were unchanged across this deployment.
+
+Validation: 195 Python tests passed (10 opt-in Postgres cases skipped in the
+standard run); 10 JavaScript tests passed; three isolated Postgres scenarios
+(Breeze paper-fill compatibility, FIFO allocation and net-P&L round trip) passed.
+All 20 stock mappings were verified against ICICI's public NSE security master.
+New streaming dependencies have Python 3.14 Linux-compatible wheels.
+
+User action: enter SBSM_BREEZE_API_KEY, SBSM_BREEZE_API_SECRET and a fresh
+SBSM_BREEZE_SESSION_TOKEN in Render Environment, save and redeploy. Then choose
+ICICI Breeze in System health → Market data → Set active provider. Verify the
+stream and a fresh two-sided quote during market hours. Live authenticated
+Breeze streaming is not yet verified, and adding its provider option does not
+activate live orders or alter any paper-trading rules.
