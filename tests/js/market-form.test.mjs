@@ -13,7 +13,7 @@ function context(api){
   for(const id of ['market-provider','market-symbol','market-result','market-test','market-activate'])elements[id]={id,value:id==='market-provider'?'dhan':id==='market-symbol'?'POLYCAB':'',disabled:false,textContent:''};
   const ctx={state:{source:'account',loading:false},delays:[],api,AbortSignal,URLSearchParams,Promise,
     $:selector=>elements[selector.slice(1)],document:{getElementById:id=>elements[id]},h:String,
-    badge:String,date:()=> 'market timestamp',render:()=>{},elements};
+    location:{origin:"https://sbsm-trading.vercel.app"},badge:String,date:()=> 'market timestamp',render:()=>{},elements};
   ctx.setTimeout=(resolve,ms)=>{ctx.delays.push(ms);resolve();};
   vm.createContext(ctx);
   vm.runInContext(form+'\n'+refresh+'\nasync function exercise(){const target=elements["market-test"];'+handler+'}\nfunction snapshot(){return {...marketForm};}',ctx);
@@ -93,4 +93,12 @@ test('Breeze stream setup message is shown when no quote is available',async()=>
   ctx.elements['market-provider'].value='breeze';
   await ctx.exercise();
   assert.match(ctx.snapshot().result,/BREEZE.*Select Breeze as the active provider/);
+});
+
+ test('Connect Breeze explains daily login without redeploy and uses the same-origin callback',()=>{
+  const ctx=context(()=>{});
+  vm.runInContext('html=marketDataCard({providers:{breeze:true,dhan:true,kite:true},feed_mode:"breeze"})',ctx);
+  assert.match(ctx.html,/id="breeze-connect"/);
+  assert.match(ctx.html,/without a Render redeploy/);
+  assert.match(ctx.html,/https:\/\/sbsm-trading.vercel.app\/auth\/breeze\/callback/);
 });

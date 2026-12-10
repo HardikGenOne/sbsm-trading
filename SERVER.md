@@ -363,13 +363,29 @@ Use the authenticated ICICIdirect Breeze portal to create/select your app and
 complete its login/session-token flow. Do not use your account password, OTP or
 TOTP seed as any of these fields. Do not paste secrets in chat or enter them in
 frontend settings. Keep Kite/Dhan credentials if you want those options.
-Save and redeploy Render after adding or replacing the session token. For local
-runs put the same variables in ignored `.env`; the example files contain empty
-placeholders only. No credential is committed or sent to the browser.
+Save/redeploy once for initial configuration. Keep `SBSM_BROKER_TOKEN_KEY`
+(the existing Fernet encryption key) stable across deployments. For local runs
+put these variables in ignored `.env`; example files contain empty placeholders.
+The app key goes to ICICI's login page; the secret and stored session never appear
+in dashboard API responses.
 
-Breeze requires its own short-lived login session. The Dhan renewal manager
-cannot renew Breeze sessions. Generate a fresh Breeze session through ICICIdirect
-when required, update `SBSM_BREEZE_SESSION_TOKEN` and redeploy. Do not set
+For daily login, set your Breeze app's registered Redirect URL once to
+`https://sbsm-trading.vercel.app/auth/breeze/callback`. Open SBSM → System health
+→ Market data → Connect Breeze, then complete ICICIdirect login yourself.
+The callback verifies your account, encrypts the returned API session in Neon,
+and redirects back to System health with a clean URL. API and worker read the
+same session; the worker replaces its stream and cache on its next iteration.
+No Render environment update/redeploy is needed after successful daily login.
+This does not select a different provider, place live orders or modify positions.
+
+Breeze still requires daily interactive login; this is not unattended renewal.
+The Dhan renewal manager cannot renew Breeze sessions. Sessions are treated as
+expired at the next IST midnight; broker rejection can require login sooner.
+The existing valid Render session pins the account on the first Connect click.
+If that initial seed has already expired, replace it once with a valid session
+before first connection. Thereafter the pinned account survives expired sessions
+and restarts. A saved session takes precedence over the old Render seed; expiry,
+wrong app or decryption failure never silently restores that seed. Do not set
 `SBSM_FEED_MODE=breeze` expecting it to override an existing saved provider:
 the SQL FeedPreference wins. Choose Breeze in the dashboard after configuration.
 
@@ -411,7 +427,23 @@ References (verified 11 December 2026):
 - https://github.com/Idirect-Tech/Breeze-Python-SDK
 - https://www.icicidirect.com/futures-and-options/api/breeze/article/what-is-a-session-key-and-how-to-generate-it-for-using-breezeapi
 
-Verification limits: symbol master was checked against the live public file;
-authentication, subscription, quote handling and paper-fill compatibility were
-mock-tested. An actual authenticated Breeze session and live streaming quote
-still require credentials and must not be claimed verified before that check.
+Daily-login security: authenticated/CSRF-protected start creates a ten-minute,
+one-use hashed challenge, sent only in an HttpOnly SameSite=Lax callback cookie.
+Breeze does not document OAuth state echoing, so no such behavior is assumed.
+Returned sessions must match the broker account verified from the existing
+administrator-configured seed. Wrong accounts, expired/replayed callbacks and
+callbacks superseded by a newer login are rejected. Secrets are encrypted using
+the existing server key; login/credential tables are excluded from generic APIs
+and unavailable to the restricted webhook receiver. Broker HTTP never holds the
+financial account lock. Uvicorn access logs remain disabled; do not enable raw
+callback URL logging (Breeze returns API_Session in its redirect query). Callback
+responses use no-store/no-referrer and immediately remove the token from the URL.
+Only safe success/failure codes go back to the dashboard. Schema migration
+0004_breeze_login is additive; deploy forward, as older builds reject that revision.
+
+Verification limits: live authentication and a stream connection were verified
+on 11 December 2026 before this login-button change; fresh market-hour quotes
+and a genuine browser login callback must still be checked separately. Tests
+cover encrypted persistence, callback security, session replacement and unchanged
+paper accounting, including disposable Postgres schemas. Do not claim a completed
+browser login or paper fill until those checks actually run.

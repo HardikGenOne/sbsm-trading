@@ -9,7 +9,7 @@ import httpx
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import OperationalError
 
-from .dhan_auth import effective_settings
+from .breeze_auth import effective_settings
 from .config import Settings, SYMBOLS
 from .database import Database
 from .engine import PaperEngine, RateLimited, SignalConflict, now_ms
@@ -92,6 +92,37 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
     def logout(response: Response):
         response.delete_cookie(COOKIE, path="/", httponly=True, secure=settings.session_cookie_secure, samesite="strict")
         return {"authenticated": False}
+
+    @app.post("/auth/breeze/start", dependencies=[Depends(admin)])
+    def breeze_login_start(response: Response):
+        from . import breeze_auth
+        try:
+            nonce, url = breeze_auth.begin(settings, db, clock())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        response.set_cookie(breeze_auth.FLOW_COOKIE, nonce, max_age=600, httponly=True,
+                            secure=settings.session_cookie_secure, samesite="lax", path=breeze_auth.CALLBACK_PATH)
+        origin = settings.dashboard_base_url or settings.public_base_url
+        return {"login_url": url, "callback_url": origin.rstrip("/") + breeze_auth.CALLBACK_PATH}
+
+    @app.get("/auth/breeze/callback")
+    def breeze_login_callback(request: Request):
+        from . import breeze_auth
+        result = "connected"
+        try:
+            tokens = request.query_params.getlist("API_Session")
+            if len(tokens) != 1:
+                raise ValueError("Invalid callback")
+            breeze_auth.complete(settings, db, request.cookies.get(breeze_auth.FLOW_COOKIE), tokens[0], clock())
+        except ValueError:
+            result = "failed"
+        # Never reflect session tokens, callback input or broker errors in HTML,
+        # logs or redirects. Clean the address bar immediately after processing.
+        origin = (settings.dashboard_base_url or settings.public_base_url).rstrip("/")
+        response = RedirectResponse(origin + "/?breeze=" + result + "#system", status_code=303)
+        response.delete_cookie(breeze_auth.FLOW_COOKIE, path=breeze_auth.CALLBACK_PATH,
+                               secure=settings.session_cookie_secure, httponly=True, samesite="lax")
+        return response
 
     @app.exception_handler(OperationalError)
     async def busy(request, exc):
@@ -243,7 +274,7 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
         if not quotes:
             if provider == "breeze":
                 from .breeze import stream_health
-                status = stream_health(settings)
+                status = stream_health(runtime_settings)
                 return {"provider": provider, "symbol": symbol, "quote": None, "message": status["message"], "stream_status": status["status"]}
             return {"provider": provider, "symbol": symbol, "quote": None}
         quote = quotes[0]

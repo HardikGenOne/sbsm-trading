@@ -72,3 +72,8 @@ def test_breeze_feed_keeps_postgres_accounting(postgres_system, tmp_path):
     from test_breeze import test_breeze_quotes_fill_only_when_active_and_match_existing_paper_rules
     postgres_system[0].settings.market_cache_dir = tmp_path / 'market-cache'
     test_breeze_quotes_fill_only_when_active_and_match_existing_paper_rules(postgres_system)
+
+
+def test_breeze_daily_login_isolated_postgres(postgres_system, monkeypatch):
+    from test_breeze_auth import test_daily_login_encrypted_shared_restart_safe_no_accounting_changes
+    test_daily_login_encrypted_shared_restart_safe_no_accounting_changes(postgres_system, monkeypatch)

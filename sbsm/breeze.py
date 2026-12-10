@@ -90,7 +90,7 @@ def stream_health(settings):
             return {'status': status, 'message': {
                 'CONNECTED': 'Breeze stream connected. Fresh two-sided quotes are checked separately.',
                 'CONNECTING': 'Connecting Breeze session and subscribing to 20 NSE stocks.',
-                'AUTH_REQUIRED': 'Breeze session rejected. Generate a new session token in ICICIdirect, update Render and redeploy.',
+                'AUTH_REQUIRED': 'Breeze session rejected. Use Connect Breeze in System health and log in again.',
                 'RECONNECTING': 'Breeze stream disconnected. Reconnecting; stale quotes cannot fill paper orders.',
                 'ERROR': 'Breeze connection or instrument setup failed. Check credentials and market-data availability.',
                 'WAITING': 'Select Breeze as the active provider to start its worker stream; verify the worker is running.',
@@ -100,11 +100,11 @@ def stream_health(settings):
         feed.close()
 
 
-def record_health(engine):
+def record_health(engine, runtime_settings=None):
     """Persist safe stream transitions and enqueue alerts, never network I/O."""
     from .models import Audit, NotificationState
     from .notifications import enqueue
-    value = stream_health(engine.settings)
+    value = stream_health(runtime_settings or engine.settings)
     status = value['status']
     # Suppress transient CONNECTING/RECONNECTING chatter. Stale quote checks
     # still block fills during those states; persistent failures are actionable.

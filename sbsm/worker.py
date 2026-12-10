@@ -8,7 +8,8 @@ from .config import Settings, SYMBOLS
 from .database import Database
 from .engine import PaperEngine, now_ms
 from .market import MarketCalendar, quote_feed, feed_configured
-from .dhan_auth import DhanTokenManager, effective_settings, fingerprint
+from .dhan_auth import DhanTokenManager, fingerprint
+from .breeze_auth import effective_settings
 from .models import Audit
 from .notifications import enqueue
 from .receiver import drain_inbox
@@ -43,7 +44,7 @@ def main():
                 runtime_settings = effective_settings(settings, db)
                 with db.read() as s:
                     selection = engine.active_feed(s)
-                identity = (selection[0], fingerprint(runtime_settings.dhan_access_token.get_secret_value()) if selection[0] == "dhan" else "")
+                identity = (selection[0], fingerprint(runtime_settings.dhan_access_token.get_secret_value()) if selection[0] == "dhan" else fingerprint(runtime_settings.breeze_session_token.get_secret_value()) if selection[0] == "breeze" else "")
                 if feed_identity != identity:
                     if feed is not None:
                         feed.close()
@@ -55,7 +56,7 @@ def main():
                         warmup_pending = not warm_dhan(engine, feed, selection)
                 if provider == "breeze":
                     from .breeze import record_health
-                    record_health(engine)
+                    record_health(engine, runtime_settings)
                 # Every Dhan worker startup/switch attempts the bounded read-only
                 # warm-up before admitting receipts. Failed tests never drop them.
                 drain_inbox(engine)

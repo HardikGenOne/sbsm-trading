@@ -141,7 +141,10 @@ function marketDataCard(readiness) {
     <button class="button secondary" id="market-activate" ${marketForm.busy ? "disabled" : ""}>Set active provider</button></div>
     <div><label for="market-symbol">SBSM stock</label> <input id="market-symbol" ${marketForm.busy ? "disabled" : ""} value="${h(marketForm.symbol)}" maxlength="36">
     <button class="button secondary" id="market-test" ${marketForm.busy ? "disabled" : ""}>Test quote</button></div>
-    <p>Breeze setup: in Render → SBSM service → Environment, add <code>SBSM_BREEZE_API_KEY</code>, <code>SBSM_BREEZE_API_SECRET</code> and <code>SBSM_BREEZE_SESSION_TOKEN</code>, then save and redeploy. Generate a fresh session token through ICICIdirect when it expires. Keep credentials out of chat.</p>
+    <div><button class="button secondary" id="breeze-connect" ${marketForm.busy ? "disabled" : ""}>Connect Breeze</button>
+    <p>Log in with ICICIdirect daily. SBSM saves your session securely and reconnects the feed without a Render redeploy. Connecting does not change your selected provider.</p>
+    ${readiness.breeze_session?.updated_ms ? `<p>Session saved ${date(readiness.breeze_session.updated_ms)} IST · Refresh before ${date(readiness.breeze_session.expires_ms)} IST.</p>` : ""}
+    <p>One-time setup: keep <code>SBSM_BREEZE_API_KEY</code> and <code>SBSM_BREEZE_API_SECRET</code> in Render. Your existing <code>SBSM_BREEZE_SESSION_TOKEN</code> pins your linked account on first connection. In your Breeze app, set Redirect URL to <code>${h(location.origin)}/auth/breeze/callback</code>. Never share tokens in chat.</p></div>
     <p id="market-result" role="status">${h(marketForm.result || "Test the selected provider for its latest price and market depth. For Breeze, set it active first to start streaming.")}</p></div></article>`;
 }
 
@@ -260,6 +263,17 @@ document.addEventListener("click",async event=>{
   if(target.dataset.view){navigate(target.dataset.view);return;}
   if(target.hasAttribute("data-close-dialog")){target.closest("dialog").close();return;}
   if(target.id==="load-more"){state.limit=Math.min(500,state.limit+100);await refresh();return;}
+  if (target.id === "breeze-connect") {
+    if (state.source !== "account" || marketForm.busy) return;
+    marketForm.busy = true; render();
+    try {
+      const login = await api("/auth/breeze/start", {method:"POST"});
+      const destination = new URL(login.login_url);
+      if (destination.origin !== "https://api.icicidirect.com" || destination.pathname !== "/apiuser/login") throw new Error("Invalid Breeze login address.");
+      location.assign(destination.href);
+    } catch (error) {marketForm.result=error.message;showToast(error.message);marketForm.busy=false;render();}
+    return;
+  }
   if (target.id === "market-test" || target.id === "market-activate") {
     if (state.source !== "account") return;
     const provider = $("#market-provider").value;
@@ -322,5 +336,5 @@ document.addEventListener("click",async event=>{
   }
 });
 window.addEventListener("hashchange",()=>{const view=location.hash.slice(1);if(views[view]&&view!==state.view)navigate(view);});
-async function init(){state.view=views[location.hash.slice(1)]?location.hash.slice(1):"overview";render();try{const response=await fetch("/auth/session",{credentials:"same-origin",cache:"no-store"});if(response.ok){const session=await response.json();if(session.authenticated){state.authenticated=true;state.csrf=session.csrf_token;await switchSource("account");}}}catch{}setInterval(()=>{if(state.source==="account"&&!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement?.matches("#market-symbol, #market-provider"))refresh();},5000);}
+async function init(){const result=new URLSearchParams(location.search).get("breeze");if(result){marketForm.result=result==="connected"?"Breeze session saved. The worker will reconnect automatically. Fresh quotes still require an open market.":"Breeze login was not saved. Start Connect Breeze again and use your linked ICICIdirect account. Check your app’s Redirect URL if this continues.";history.replaceState(null,"",location.pathname+"#system");}state.view=views[location.hash.slice(1)]?location.hash.slice(1):"overview";render();try{const response=await fetch("/auth/session",{credentials:"same-origin",cache:"no-store"});if(response.ok){const session=await response.json();if(session.authenticated){state.authenticated=true;state.csrf=session.csrf_token;await switchSource("account");}}}catch{}setInterval(()=>{if(state.source==="account"&&!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement?.matches("#market-symbol, #market-provider"))refresh();},5000);}
 init();

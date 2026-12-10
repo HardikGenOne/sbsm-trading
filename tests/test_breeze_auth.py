@@ -1,0 +1,152 @@
+"""Daily login security, encrypted persistence and unchanged paper accounting."""
+from urllib.parse import parse_qs, urlparse
+
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+import httpx
+import pytest
+from sqlalchemy import func, select
+
+from sbsm import breeze_auth as auth
+from sbsm.api import create_app
+from sbsm.breeze import identity
+from sbsm.models import BreezeCredential, BreezeLogin, Ledger, Order, Position
+
+
+def configure(engine):
+    engine.settings.breeze_api_key = SecretStr('key /?&')
+    engine.settings.breeze_api_secret = SecretStr('secret')
+    engine.settings.breeze_session_token = SecretStr('old-seed')
+    engine.settings.broker_token_key = SecretStr(Fernet.generate_key().decode())
+
+
+def verify(settings, token):
+    if token == 'bad':
+        raise ValueError('Broker unavailable')
+    return auth.digest('OTHER' if token == 'wrong-account' else 'EXPECTED')
+
+
+def test_daily_login_encrypted_shared_restart_safe_no_accounting_changes(system, monkeypatch):
+    engine, clock, _ = system
+    configure(engine); monkeypatch.setattr(auth, 'verify_session', verify)
+    before = engine.portfolio()
+    nonce, login_url = auth.begin(engine.settings, engine.db, clock())
+    assert parse_qs(urlparse(login_url).query)['api_key'] == ['key /?&']
+    clock.advance()
+    auth.complete(engine.settings, engine.db, nonce, 'new-session', clock())
+    runtime = auth.effective_settings(engine.settings, engine.db, clock())
+    assert runtime.breeze_session_token.get_secret_value() == 'new-session'
+    assert identity(runtime) != identity(engine.settings)
+    assert auth.effective_settings(engine.settings.model_copy(), engine.db, clock()).breeze_session_token.get_secret_value() == 'new-session'
+    with engine.db.read() as s:
+        row = s.get(BreezeCredential, 1)
+        assert 'new-session' not in row.encrypted_token
+        assert Fernet(engine.settings.broker_token_key.get_secret_value()).decrypt(row.encrypted_token.encode()) == b'new-session'
+        assert s.scalar(select(func.count()).select_from(Ledger)) == 1
+        assert s.scalar(select(func.count()).select_from(Order)) == 0
+        assert s.scalar(select(func.count()).select_from(Position)) == 0
+    assert engine.portfolio() == before
+    with pytest.raises(ValueError):
+        auth.complete(engine.settings, engine.db, nonce, 'new-session', clock())
+    clock.value = auth.session_expiry(clock()) + 1
+    assert auth.effective_settings(engine.settings, engine.db, clock()).breeze_session_token.get_secret_value() == ''
+    # Expired Render seed is not queried again once the account is pinned.
+    monkeypatch.setattr(auth, 'verify_session', lambda *_: pytest.fail('stale seed used'))
+    nonce, _ = auth.begin(engine.settings, engine.db, clock())
+    assert nonce
+
+
+@pytest.mark.parametrize('kind', ['missing', 'forged', 'expired', 'wrong-account', 'bad'])
+def test_failed_callbacks_cannot_replace_credentials(system, monkeypatch, kind):
+    engine, clock, _ = system; configure(engine)
+    monkeypatch.setattr(auth, 'verify_session', verify)
+    nonce, _ = auth.begin(engine.settings, engine.db, clock())
+    if kind == 'expired': clock.advance(auth.LIFETIME_MS)
+    given_nonce = None if kind == 'missing' else 'forged' if kind == 'forged' else nonce
+    with pytest.raises(ValueError):
+        auth.complete(engine.settings, engine.db, given_nonce, kind, clock())
+    assert auth.effective_settings(engine.settings, engine.db, clock()).breeze_session_token.get_secret_value() == 'old-seed'
+
+
+def test_old_tab_does_not_overwrite_newer_login_or_changed_keys(system, monkeypatch):
+    engine, clock, _ = system; configure(engine)
+    monkeypatch.setattr(auth, 'verify_session', verify)
+    old, _ = auth.begin(engine.settings, engine.db, clock())
+    clock.advance(); fresh, _ = auth.begin(engine.settings, engine.db, clock())
+    clock.advance(); auth.complete(engine.settings, engine.db, fresh, 'new-session', clock())
+    with pytest.raises(ValueError): auth.complete(engine.settings, engine.db, old, 'older-session', clock())
+    engine.settings.breeze_api_key = SecretStr('changed-key')
+    assert auth.effective_settings(engine.settings, engine.db, clock()).breeze_session_token.get_secret_value() == ''
+    with pytest.raises(ValueError): auth.complete(engine.settings, engine.db, old, 'older-session', clock())
+
+
+def test_login_start_requires_admin_and_csrf_callback_is_clean_and_once(system, monkeypatch):
+    engine, clock, calendar = system; configure(engine)
+    monkeypatch.setattr(auth, 'verify_session', verify)
+    app = create_app(engine.settings, engine.db, calendar, clock)
+    with TestClient(app) as c:
+        assert c.post('/auth/breeze/start').status_code == 401
+        session = c.post('/auth/session', headers={'Authorization': 'Bearer ' + 'a'*40}).json()
+        assert c.post('/auth/breeze/start').status_code == 403
+        started = c.post('/auth/breeze/start', headers={'Origin':'http://testserver', 'X-CSRF-Token':session['csrf_token']})
+        assert started.status_code == 200
+        cookie = started.headers['set-cookie']
+        assert 'HttpOnly' in cookie and 'SameSite=lax' in cookie and 'Max-Age=600' in cookie
+        assert 'Path=/auth/breeze/callback' in cookie
+        response = c.get('/auth/breeze/callback', params={'API_Session':'new-session'}, follow_redirects=False)
+        assert response.status_code == 303 and response.headers['location'] == '/?breeze=connected#system'
+        assert response.headers['cache-control'] == 'no-store'
+        assert response.headers['referrer-policy'] == 'no-referrer'
+        assert 'new-session' not in response.text + str(response.headers)
+        assert c.get('/auth/breeze/callback?API_Session=new-session', follow_redirects=False).headers['location'] == '/?breeze=failed#system'
+        assert c.get('/api/breeze_credentials').status_code == 404
+        assert c.get('/api/breeze_logins').status_code == 404
+
+
+def test_invalid_duplicate_callback_and_rate_limit(system, monkeypatch):
+    engine, clock, calendar = system; configure(engine)
+    monkeypatch.setattr(auth, 'verify_session', verify)
+    app = create_app(engine.settings, engine.db, calendar, clock)
+    with TestClient(app) as c:
+        headers = {'Authorization':'Bearer '+'a'*40}
+        for _ in range(5): assert c.post('/auth/breeze/start', headers=headers).status_code == 200
+        assert c.post('/auth/breeze/start', headers=headers).status_code == 409
+        assert 'failed' in c.get('/auth/breeze/callback?API_Session=a&API_Session=b', follow_redirects=False).headers['location']
+        clock.advance(auth.LIFETIME_MS)
+        assert c.post('/auth/breeze/start', headers=headers).status_code == 200
+
+
+def test_customer_details_only_safe_read_request_and_sanitized_errors(system, monkeypatch):
+    engine, _, _ = system; configure(engine)
+    real_client = httpx.Client
+    def respond(request):
+        assert request.method == 'GET' and str(request.url) == auth.AUTH_URL
+        return httpx.Response(200, json={'Status':200,'Success':{'idirect_userid':'EXPECTED', 'session_token':'internal-secret'}})
+    monkeypatch.setattr(auth.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(respond), **kw))
+    assert auth.verify_session(engine.settings, 'candidate') == auth.digest('EXPECTED')
+    with pytest.raises(ValueError, match='invalid session'): auth.verify_session(engine.settings, 'contains\nnewline')
+
+
+def test_encryption_failure_does_not_fall_back_or_store_plaintext(system, monkeypatch):
+    engine, clock, _ = system; configure(engine)
+    monkeypatch.setattr(auth, 'verify_session', verify)
+    auth.begin(engine.settings, engine.db, clock())
+    engine.settings.broker_token_key = SecretStr(Fernet.generate_key().decode())
+    assert auth.effective_settings(engine.settings, engine.db, clock()).breeze_session_token.get_secret_value() == ''
+
+
+def test_slow_bootstrap_does_not_restore_seed_after_another_login(system, monkeypatch):
+    engine, clock, _ = system; configure(engine)
+    monkeypatch.setattr(auth, 'verify_session', verify)
+    # First call saw no pin before its HTTP began; another request finishes
+    # both bootstrap and login while that verification is still in flight.
+    def slow_verify(settings, token):
+        monkeypatch.setattr(auth, 'verify_session', verify)
+        nonce, _ = auth.begin(settings, engine.db, clock())
+        clock.advance()
+        auth.complete(settings, engine.db, nonce, 'new-session', clock())
+        return verify(settings, token)
+    monkeypatch.setattr(auth, 'verify_session', slow_verify)
+    auth.begin(engine.settings, engine.db, clock())
+    assert auth.effective_settings(engine.settings, engine.db, clock()).breeze_session_token.get_secret_value() == 'new-session'

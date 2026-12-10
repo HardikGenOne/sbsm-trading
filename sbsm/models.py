@@ -195,3 +195,24 @@ class BrokerCredential(Base):
     lease_until_ms: Mapped[int] = mapped_column(BigInteger)
     next_attempt_ms: Mapped[int] = mapped_column(BigInteger)
     reason: Mapped[str] = mapped_column(String(64))
+
+
+class BreezeCredential(Base):
+    """Encrypted browser session and pinned account; never returned by row APIs."""
+    __tablename__ = "breeze_credentials"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    app_fingerprint: Mapped[str] = mapped_column(String(64))
+    account_fingerprint: Mapped[str] = mapped_column(String(64))
+    encrypted_token: Mapped[str] = mapped_column(Text)
+    updated_ms: Mapped[int] = mapped_column(BigInteger)
+    expires_ms: Mapped[int] = mapped_column(BigInteger)
+
+
+class BreezeLogin(Base):
+    __tablename__ = "breeze_logins"
+    challenge: Mapped[str] = mapped_column(String(64), primary_key=True)
+    app_fingerprint: Mapped[str] = mapped_column(String(64))
+    account_fingerprint: Mapped[str] = mapped_column(String(64))
+    started_ms: Mapped[int] = mapped_column(BigInteger)
+    expires_ms: Mapped[int] = mapped_column(BigInteger)
+    used: Mapped[bool] = mapped_column(Boolean)

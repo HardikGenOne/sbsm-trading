@@ -2,7 +2,8 @@
 from sqlalchemy import func, select
 
 from .market import feed_configured
-from .dhan_auth import effective_settings, health as dhan_auth_health
+from .dhan_auth import health as dhan_auth_health
+from .breeze_auth import effective_settings, health as breeze_auth_health
 from .models import Event, Quote, NotificationState, Order
 
 
@@ -31,7 +32,7 @@ def report(engine):
     breeze_status = None
     if provider == "breeze":
         from .breeze import stream_health
-        breeze_status = stream_health(settings)
+        breeze_status = stream_health(runtime_settings)
         add("breeze_stream", "PASS" if breeze_status["status"] == "CONNECTED" else "BLOCKED" if breeze_status["status"] in ("AUTH_REQUIRED", "ERROR") else "WAITING", breeze_status["message"])
     if provider == "manual":
         add("feed", "BLOCKED", "Manual quotes are synthetic. Select Kite, Dhan or Breeze for live-data paper trading.")
@@ -76,6 +77,7 @@ def report(engine):
         "providers": providers,
         "dhan_startup": startup,
         "breeze_stream": breeze_status,
+        "breeze_session": breeze_auth_health(settings, engine.db, now),
         "dhan_token_renewal": auth,
         "ready_for_new_entries": all(check["status"] == "PASS" for check in checks),
         "checks": checks,
