@@ -466,3 +466,16 @@ Breeze private table. No production login session or trading signal was fabricat
 The registered callback was updated by the user. Genuine user login remains the
 last interactive verification. Validation: 209 Python tests, 12 JS tests and two
 disposable-Postgres login/persistence/concurrent-claim tests passed.
+
+Breeze callback compatibility correction (11 December 2026): the first browser
+attempt created a login challenge but stored no session. The original receiver
+only supported GET with API_Session. The corrected receiver supports that format,
+apisession URL returns, and form-encoded POST returns with either field. Conflicting
+or duplicate sessions across both sources are rejected. Only the short-lived
+callback cookie uses Secure SameSite=None; the admin cookie remains Strict and
+verified-account pinning, one-use expiry and encryption stay in place. Callback
+HTTP/SQL runs off the ASGI event loop. The dashboard distinguishes an actually
+saved session from a Connect prompt. All 218 Python tests and 13 JavaScript tests
+passed. Render dep-dcdigg6k1f9s738mmqv0 and the Vercel production alias are live;
+an unbound form callback was confirmed rejected with a clean failure redirect.
+A genuine fresh login is needed before claiming token persistence or quote access.
