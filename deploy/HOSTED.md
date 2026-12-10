@@ -115,3 +115,26 @@ ICICI Breeze in System health → Market data → Set active provider. Verify th
 stream and a fresh two-sided quote during market hours. Live authenticated
 Breeze streaming is not yet verified, and adding its provider option does not
 activate live orders or alter any paper-trading rules.
+
+### Authenticated Breeze check
+
+After the user entered all three credentials and redeployed, production readiness
+reported Breeze configured. The requested provider switch to Breeze returned 200.
+The worker connected to the live socket, mapped all 20 NSE equities and sent its
+CONNECTED notification through Telegram (SENT). The worker heartbeat remained
+recent; entries and receipt processing controls remained enabled.
+
+Signed read-only REST quote snapshots succeeded (HTTP 200 and broker Status 200)
+for ICICIBANK, ADANIENT and SBIN, verifying the app secret as well as session
+bootstrap. One initial quote response was non-JSON; the affected checks succeeded
+on a subsequent bounded, paced read-only check. No order endpoint was called.
+
+These checks were outside NSE market hours. Snapshots were dated the preceding
+session and had zero bid or ask on one side. The production stream cache therefore
+returned no usable fresh two-sided quotes, as designed. Market-session and quote
+readiness remained WAITING. Fresh tick delivery and actual paper-fill readiness
+are still to be checked during a continuous NSE session; socket connection alone
+must not be described as proof of usable live prices.
+
+Dhan and Kite remain selectable. No synthetic signal, manual quote injection,
+real trade, or change to allocation, entry, exit, fee or settlement rules occurred.
