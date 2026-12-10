@@ -450,3 +450,15 @@ and a genuine browser login callback must still be checked separately. Tests
 cover encrypted persistence, callback security, session replacement and unchanged
 paper accounting, including disposable Postgres schemas. Do not claim a completed
 browser login or paper fill until those checks actually run.
+
+Connect Breeze rollout check (11 December 2026): Render release
+`dep-dcdib2gu01pc73ah6iu0` and Vercel alias `sbsm-trading.vercel.app` expose
+the login flow and account-link field. Production readiness returns paper mode,
+Breeze selected, a healthy worker and login available. The old Breeze session is
+AUTH_REQUIRED; the user must complete Connect Breeze before fresh data resumes.
+Unauthenticated starts return 401; unsolicited callbacks redirect to the clean
+failure page. The webhook receiver role has no table privileges on either
+Breeze private table. No production login session or trading signal was fabricated.
+The registered callback was updated by the user. Genuine user login remains the
+last interactive verification. Validation: 209 Python tests, 12 JS tests and two
+disposable-Postgres login/persistence/concurrent-claim tests passed.

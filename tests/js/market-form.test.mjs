@@ -105,8 +105,9 @@ test('Breeze stream setup message is shown when no quote is available',async()=>
 
  test('unlinked Breeze shows one-time account ID field and linked accounts hide it',()=>{
   const ctx=context(()=>{});
-  vm.runInContext('html=marketDataCard({providers:{breeze:true},feed_mode:"breeze",breeze_session:{account_linked:false}})',ctx);
+  vm.runInContext('html=marketDataCard({providers:{breeze:true},feed_mode:"breeze",breeze_session:{account_linked:false,updated_ms:1,expires_ms:0}})',ctx);
   assert.match(ctx.html,/id="breeze-account"/);
+  assert.doesNotMatch(ctx.html,/Session saved/);
   vm.runInContext('html=marketDataCard({providers:{breeze:true},feed_mode:"breeze",breeze_session:{account_linked:true}})',ctx);
   assert.doesNotMatch(ctx.html,/id="breeze-account"/);
 });

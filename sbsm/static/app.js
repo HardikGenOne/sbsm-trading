@@ -144,7 +144,7 @@ function marketDataCard(readiness) {
     <div>${readiness.breeze_session?.account_linked === false ? `<label for="breeze-account">First connection: ICICIdirect user ID (not password)</label> <input id="breeze-account" value="${h(marketForm.breezeAccount)}" maxlength="40" autocomplete="off" ${marketForm.busy ? "disabled" : ""}>` : ""}
     <button class="button secondary" id="breeze-connect" ${marketForm.busy ? "disabled" : ""}>Connect Breeze</button>
     <p>Log in with ICICIdirect daily. SBSM saves your session securely and reconnects the feed without a Render redeploy. Connecting does not change your selected provider.</p>
-    ${readiness.breeze_session?.updated_ms ? `<p>Session saved ${date(readiness.breeze_session.updated_ms)} IST · Refresh before ${date(readiness.breeze_session.expires_ms)} IST.</p>` : ""}
+    ${readiness.breeze_session?.account_linked && readiness.breeze_session.updated_ms ? `<p>Session saved ${date(readiness.breeze_session.updated_ms)} IST · Refresh before ${date(readiness.breeze_session.expires_ms)} IST.</p>` : ""}
     <p>One-time setup: keep <code>SBSM_BREEZE_API_KEY</code> and <code>SBSM_BREEZE_API_SECRET</code> in Render. An existing valid <code>SBSM_BREEZE_SESSION_TOKEN</code> or your user ID links the account on first connection. In your Breeze app, set Redirect URL to <code>${h(location.origin)}/auth/breeze/callback</code>. Never share tokens in chat.</p></div>
     <p id="market-result" role="status">${h(marketForm.result || "Test the selected provider for its latest price and market depth. For Breeze, set it active first to start streaming.")}</p></div></article>`;
 }
