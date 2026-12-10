@@ -99,7 +99,7 @@ def test_login_start_requires_admin_and_csrf_callback_is_clean_and_once(system, 
         assert response.headers['cache-control'] == 'no-store'
         assert response.headers['referrer-policy'] == 'no-referrer'
         assert 'new-session' not in response.text + str(response.headers)
-        assert c.get('/auth/breeze/callback?API_Session=new-session', follow_redirects=False).headers['location'] == '/?breeze=failed#system'
+        assert c.get('/auth/breeze/callback?API_Session=new-session', follow_redirects=False).headers['location'].startswith('/?breeze=failed&breeze_reason=')
         assert c.get('/api/breeze_credentials').status_code == 404
         assert c.get('/api/breeze_logins').status_code == 404
 
@@ -210,7 +210,7 @@ def test_breeze_query_and_form_callback_formats(system, monkeypatch, method, fie
         assert response.status_code==303 and 'breeze=connected' in response.headers['location']
         assert 'new-session' not in str(response.headers)+response.text
         assert auth.effective_settings(engine.settings,engine.db,clock()).breeze_session_token.get_secret_value()=='new-session'
-        assert c.get('/auth/breeze/callback?apisession=new-session',follow_redirects=False).headers['location']=='/?breeze=failed#system'
+        assert c.get('/auth/breeze/callback?apisession=new-session',follow_redirects=False).headers['location'].startswith('/?breeze=failed&breeze_reason=')
 
 
 @pytest.mark.parametrize('query,data',[
@@ -239,3 +239,30 @@ def test_cross_site_form_without_challenge_cannot_install_session(system,monkeyp
         r=c.post('/auth/breeze/callback',data={'API_Session':'attacker'},follow_redirects=False)
         assert 'breeze=failed' in r.headers['location']
         assert not auth.health(engine.settings,engine.db,clock())['account_linked']
+
+
+@pytest.mark.parametrize('token,code', [('wrong-account','ACCOUNT_MISMATCH'),('new-session','BROWSER_COOKIE_MISSING')])
+def test_failure_diagnostics_are_safe_and_specific(system,monkeypatch,caplog,token,code):
+    engine,clock,calendar=system;configure(engine)
+    monkeypatch.setattr(auth,'verify_session',verify)
+    with TestClient(create_app(engine.settings,engine.db,calendar,clock)) as c:
+        if code=='ACCOUNT_MISMATCH':
+            c.post('/auth/breeze/start',headers={'Authorization':'Bearer '+'a'*40},json={'account_id':'EXPECTED'})
+        r=c.get('/auth/breeze/callback',params={'apisession':token},follow_redirects=False)
+        assert 'breeze_reason='+code in r.headers['location']
+        assert code in caplog.text
+        assert token not in caplog.text+str(r.headers)+r.text
+        assert 'key /?&' not in caplog.text
+
+
+@pytest.mark.parametrize('body,code',[
+ ({'Status':500,'Error':'PRIVATE_RAW_BROKER_ERROR'},'BROKER_REJECTED'),
+ ({'Status':200,'Success':{}},'BROKER_RESPONSE_INVALID'),
+ ({'Status':200,'Success':{'session_token':'PRIVATE_SESSION'}},'BROKER_ACCOUNT_MISSING')])
+def test_verification_stage_codes_do_not_expose_broker_response(system,monkeypatch,body,code):
+    engine,_,_=system;configure(engine)
+    real=httpx.Client
+    monkeypatch.setattr(auth.httpx,'Client',lambda **kw:real(transport=httpx.MockTransport(lambda r:httpx.Response(200,json=body)),**kw))
+    with pytest.raises(auth.LoginError) as caught:auth.verify_session(engine.settings,'candidate')
+    assert caught.value.code==code
+    assert 'PRIVATE' not in str(caught.value)

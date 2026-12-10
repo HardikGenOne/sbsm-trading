@@ -338,5 +338,22 @@ document.addEventListener("click",async event=>{
   }
 });
 window.addEventListener("hashchange",()=>{const view=location.hash.slice(1);if(views[view]&&view!==state.view)navigate(view);});
-async function init(){const result=new URLSearchParams(location.search).get("breeze");if(result){marketForm.result=result==="connected"?"Breeze session saved. The worker will reconnect automatically. Fresh quotes still require an open market.":"Breeze login was not saved. Start Connect Breeze again and use your linked ICICIdirect account. Check your app’s Redirect URL if this continues.";history.replaceState(null,"",location.pathname+"#system");}state.view=views[location.hash.slice(1)]?location.hash.slice(1):"overview";render();try{const response=await fetch("/auth/session",{credentials:"same-origin",cache:"no-store"});if(response.ok){const session=await response.json();if(session.authenticated){state.authenticated=true;state.csrf=session.csrf_token;await switchSource("account");}}}catch{}setInterval(()=>{if(state.source==="account"&&!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement?.matches("#market-symbol, #market-provider, #breeze-account"))refresh();},5000);}
+function breezeLoginMessage(result, reason) {
+  if (result === "connected") return "Breeze session saved. The worker will reconnect automatically. Fresh quotes still require an open market.";
+  const messages = {
+    BROWSER_COOKIE_MISSING: "The Breeze return did not include this browser’s login cookie. Start Connect Breeze and finish login in the same browser/tab, with cookies allowed.",
+    LOGIN_EXPIRED: "This Breeze login expired or was already used. Start Connect Breeze again and finish within ten minutes.",
+    ACCOUNT_MISMATCH: "The ICICIdirect user ID entered in SBSM does not match the account returned by Breeze. Correct the first-connection user ID, then connect again.",
+    BROKER_REJECTED: "Breeze rejected or could not verify the returned session. Check that your API key belongs to this app and complete a new broker login.",
+    BROKER_UNAVAILABLE: "Breeze could not be reached or returned an unreadable response. Wait briefly, then reconnect; your paper funds are unchanged.",
+    BROKER_RESPONSE_INVALID: "Breeze returned an incomplete session response. The connection was not saved; its API response needs checking.",
+    BROKER_ACCOUNT_MISSING: "Breeze returned a session without the expected account identifier. The response needs checking before it can be linked safely.",
+    INVALID_RETURN: "The Breeze return had no single usable session. Check this app’s Redirect URL and start Connect Breeze again.",
+    INVALID_SESSION: "Breeze returned an invalid session value. Start Connect Breeze again.",
+    CONFIGURATION: "Breeze session storage needs its server encryption key checked.",
+    LOGIN_SUPERSEDED: "A newer Breeze login replaced this attempt. Use the latest completed login."
+  };
+  return messages[reason] || "Breeze login was not saved. Start Connect Breeze again and use your linked ICICIdirect account.";
+}
+async function init(){const params=new URLSearchParams(location.search);const result=params.get("breeze");if(result){marketForm.result=breezeLoginMessage(result,params.get("breeze_reason"));history.replaceState(null,"",location.pathname+"#system");}state.view=views[location.hash.slice(1)]?location.hash.slice(1):"overview";render();try{const response=await fetch("/auth/session",{credentials:"same-origin",cache:"no-store"});if(response.ok){const session=await response.json();if(session.authenticated){state.authenticated=true;state.csrf=session.csrf_token;await switchSource("account");}}}catch{}setInterval(()=>{if(state.source==="account"&&!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement?.matches("#market-symbol, #market-provider, #breeze-account"))refresh();},5000);}
 init();

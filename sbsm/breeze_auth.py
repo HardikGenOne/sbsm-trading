@@ -28,11 +28,19 @@ LIFETIME_MS = 10 * 60_000
 SESSION_FIELDS = {'API_Session', 'apisession'}
 
 
+class LoginError(ValueError):
+    """Fixed safe code; never carry broker response text or callback values."""
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
+
+
+
 def callback_token(pairs):
     """Accept known Breeze returns; reject duplicates across query/form/aliases."""
     tokens = [value for key, value in pairs if key in SESSION_FIELDS]
     if len(tokens) != 1 or not tokens[0]:
-        raise ValueError('Breeze callback did not contain exactly one session.')
+        raise LoginError('INVALID_RETURN', 'Breeze callback did not contain exactly one session.')
     return tokens[0]
 
 
@@ -52,7 +60,7 @@ def cipher(settings):
     try:
         return Fernet(settings.broker_token_key.get_secret_value().encode())
     except (ValueError, TypeError):
-        raise ValueError('Configure the server broker-token encryption key first.') from None
+        raise LoginError('CONFIGURATION', 'Configure the server broker-token encryption key first.') from None
 
 
 def app_identity(settings):
@@ -67,7 +75,7 @@ def session_expiry(now):
 
 def verify_session(settings, token):
     if not isinstance(token, str) or not 1 <= len(token) <= 4096 or any(ord(c) < 33 or ord(c) > 126 for c in token):
-        raise ValueError('Breeze returned an invalid session. Start Connect Breeze again.')
+        raise LoginError('INVALID_SESSION', 'Breeze returned an invalid session. Start Connect Breeze again.')
     try:
         # CustomerDetails verifies the returned browser session, read-only.
         with httpx.Client(timeout=10, follow_redirects=False) as client:
@@ -75,17 +83,17 @@ def verify_session(settings, token):
                 'AppKey': settings.breeze_api_key.get_secret_value(), 'SessionToken': token})
             response.raise_for_status()
             body = response.json()
-        if not isinstance(body, dict):
-            raise ValueError()
-        success = body.get('Success')
-        if body.get('Status') != 200 or not isinstance(success, dict):
-            raise ValueError()
-        user = success.get('idirect_userid')
-        if not isinstance(user, str) or not user.strip() or not success.get('session_token'):
-            raise ValueError()
-        return digest(user.strip().upper())
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        raise ValueError('Breeze could not verify this session. Please log in again.') from None
+    except (httpx.HTTPError, ValueError):
+        raise LoginError('BROKER_UNAVAILABLE', 'Breeze session verification is temporarily unavailable.') from None
+    if not isinstance(body, dict) or body.get('Status') != 200:
+        raise LoginError('BROKER_REJECTED', 'Breeze could not verify this session. Please log in again.')
+    success = body.get('Success')
+    if not isinstance(success, dict) or not success.get('session_token'):
+        raise LoginError('BROKER_RESPONSE_INVALID', 'Breeze did not return a usable session response.')
+    user = success.get('idirect_userid')
+    if not isinstance(user, str) or not user.strip():
+        raise LoginError('BROKER_ACCOUNT_MISSING', 'Breeze did not return an account identifier.')
+    return digest(user.strip().upper())
 
 
 def effective_settings(settings, db, now=None):
@@ -168,26 +176,26 @@ def begin(settings, db, now, account_id=""):
 
 def complete(settings, db, nonce, token, now):
     if not nonce or len(nonce) > 128:
-        raise ValueError('Start Connect Breeze from your signed-in SBSM dashboard.')
+        raise LoginError('BROWSER_COOKIE_MISSING', 'Start Connect Breeze from your signed-in SBSM dashboard.')
     challenge = digest(nonce)
     with db.read() as session:
         flow = session.get(BreezeLogin, challenge)
         if not flow or flow.used or flow.expires_ms <= now or flow.app_fingerprint != app_identity(settings):
-            raise ValueError('Login expired or already used. Start Connect Breeze again.')
+            raise LoginError('LOGIN_EXPIRED', 'Login expired or already used. Start Connect Breeze again.')
         account, started = flow.account_fingerprint, flow.started_ms
     returned_account = verify_session(settings, token)
     if returned_account != account:
-        raise ValueError('Breeze returned a different ICICIdirect account. Use your linked account.')
+        raise LoginError('ACCOUNT_MISMATCH', 'Breeze returned a different ICICIdirect account. Use your linked account.')
     encrypted = cipher(settings).encrypt(token.encode()).decode()
     with Session(db.engine) as session, session.begin():
         claimed = session.execute(update(BreezeLogin).where(
             BreezeLogin.challenge == challenge, BreezeLogin.used.is_(False), BreezeLogin.expires_ms > now
         ).values(used=True))
         if claimed.rowcount != 1:
-            raise ValueError('Login already completed or expired. Start Connect Breeze again.')
+            raise LoginError('LOGIN_EXPIRED', 'Login already completed or expired. Start Connect Breeze again.')
         row = session.get(BreezeCredential, 1, with_for_update=True)
         if not row or row.app_fingerprint != app_identity(settings) or row.account_fingerprint != account or row.updated_ms > started:
-            raise ValueError('A newer login or configuration change superseded this attempt.')
+            raise LoginError('LOGIN_SUPERSEDED', 'A newer login or configuration change superseded this attempt.')
         row.encrypted_token, row.updated_ms, row.expires_ms = encrypted, now, session_expiry(now)
     # The worker observes the encrypted shared row on its next iteration and
     # replaces the stream/cache identity. No fund, order or position writes.

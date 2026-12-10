@@ -119,3 +119,12 @@ test('saved Breeze session is distinguished from a login prompt',()=>{
  assert.match(ctx.html,/Breeze session is saved/);
  assert.doesNotMatch(ctx.html,/No usable Breeze session/);
 });
+
+test('Breeze failures show a specific safe explanation and never reflect unknown URL values',()=>{
+ const ctx={};vm.createContext(ctx);
+ const helper=source.slice(source.indexOf('function breezeLoginMessage'),source.indexOf('async function init'));
+ vm.runInContext(helper,ctx);
+ assert.match(ctx.breezeLoginMessage('failed','ACCOUNT_MISMATCH'),/does not match/);
+ assert.match(ctx.breezeLoginMessage('failed','BROWSER_COOKIE_MISSING'),/cookie/);
+ assert.doesNotMatch(ctx.breezeLoginMessage('failed','SECRET_IN_URL'),/SECRET_IN_URL/);
+});

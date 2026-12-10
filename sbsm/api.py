@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import hmac
 import json
+import logging
 from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qsl
@@ -114,6 +115,8 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
     async def breeze_login_callback(request: Request):
         from . import breeze_auth
         result = "connected"
+        reason = ""
+        pairs = []
         try:
             pairs = list(request.query_params.multi_items())
             if request.method == "POST":
@@ -130,12 +133,17 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
             from starlette.concurrency import run_in_threadpool
             await run_in_threadpool(breeze_auth.complete, settings, db,
                                     request.cookies.get(breeze_auth.FLOW_COOKIE), token, clock())
-        except ValueError:
+        except ValueError as exc:
             result = "failed"
+            reason = exc.code if isinstance(exc, breeze_auth.LoginError) else "INVALID_RETURN"
+            logging.getLogger("sbsm.breeze_login").warning(
+                "Breeze callback rejected code=%s method=%s flow_cookie=%s fields=%s",
+                reason, request.method, bool(request.cookies.get(breeze_auth.FLOW_COOKIE)),
+                ",".join(sorted({key for key, _ in pairs if key in breeze_auth.SESSION_FIELDS})))
         # Never reflect session tokens, callback input or broker errors in HTML,
         # logs or redirects. Clean the address bar immediately after processing.
         origin = (settings.dashboard_base_url or settings.public_base_url).rstrip("/")
-        response = RedirectResponse(origin + "/?breeze=" + result + "#system", status_code=303)
+        response = RedirectResponse(origin + "/?breeze=" + result + ("&breeze_reason=" + reason if reason else "") + "#system", status_code=303)
         response.delete_cookie(breeze_auth.FLOW_COOKIE, path=breeze_auth.CALLBACK_PATH,
                                secure=settings.session_cookie_secure, httponly=True, samesite=breeze_auth.flow_samesite(settings))
         return response
