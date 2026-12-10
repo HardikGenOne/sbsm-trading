@@ -127,7 +127,7 @@ function receiverCard(signalOnly=false) {
   return `<article class="card"><div class="card-heading"><div><h2>${signalOnly ? "Webhook receipts" : "Durable alert inbox"}</h2><p class="card-subtitle">All saved deliveries, including pending and rejected alerts. Validated signals produce decisions below; receipt and decision numbers are separate.</p></div></div><div class="health-list">${rows || "<p>No receipts from the durable receiver yet.</p>"}</div></article>`;
 }
 
-const marketForm = {provider: "dhan", symbol: "ICICIBANK", result: "", busy: false};
+const marketForm = {provider: "dhan", symbol: "ICICIBANK", result: "", busy: false, breezeAccount: ""};
 
 function marketDataCard(readiness) {
   if (state.source !== "account" || !readiness.providers) return "";
@@ -141,10 +141,11 @@ function marketDataCard(readiness) {
     <button class="button secondary" id="market-activate" ${marketForm.busy ? "disabled" : ""}>Set active provider</button></div>
     <div><label for="market-symbol">SBSM stock</label> <input id="market-symbol" ${marketForm.busy ? "disabled" : ""} value="${h(marketForm.symbol)}" maxlength="36">
     <button class="button secondary" id="market-test" ${marketForm.busy ? "disabled" : ""}>Test quote</button></div>
-    <div><button class="button secondary" id="breeze-connect" ${marketForm.busy ? "disabled" : ""}>Connect Breeze</button>
+    <div>${readiness.breeze_session?.account_linked === false ? `<label for="breeze-account">First connection: ICICIdirect user ID (not password)</label> <input id="breeze-account" value="${h(marketForm.breezeAccount)}" maxlength="40" autocomplete="off" ${marketForm.busy ? "disabled" : ""}>` : ""}
+    <button class="button secondary" id="breeze-connect" ${marketForm.busy ? "disabled" : ""}>Connect Breeze</button>
     <p>Log in with ICICIdirect daily. SBSM saves your session securely and reconnects the feed without a Render redeploy. Connecting does not change your selected provider.</p>
     ${readiness.breeze_session?.updated_ms ? `<p>Session saved ${date(readiness.breeze_session.updated_ms)} IST · Refresh before ${date(readiness.breeze_session.expires_ms)} IST.</p>` : ""}
-    <p>One-time setup: keep <code>SBSM_BREEZE_API_KEY</code> and <code>SBSM_BREEZE_API_SECRET</code> in Render. Your existing <code>SBSM_BREEZE_SESSION_TOKEN</code> pins your linked account on first connection. In your Breeze app, set Redirect URL to <code>${h(location.origin)}/auth/breeze/callback</code>. Never share tokens in chat.</p></div>
+    <p>One-time setup: keep <code>SBSM_BREEZE_API_KEY</code> and <code>SBSM_BREEZE_API_SECRET</code> in Render. An existing valid <code>SBSM_BREEZE_SESSION_TOKEN</code> or your user ID links the account on first connection. In your Breeze app, set Redirect URL to <code>${h(location.origin)}/auth/breeze/callback</code>. Never share tokens in chat.</p></div>
     <p id="market-result" role="status">${h(marketForm.result || "Test the selected provider for its latest price and market depth. For Breeze, set it active first to start streaming.")}</p></div></article>`;
 }
 
@@ -257,7 +258,7 @@ $("#pause-button").addEventListener("click",async()=>{
   try{if(state.source==="demo")state.data.portfolio.entries_paused=paused;else await api("/controls/entries",{method:"POST",body:JSON.stringify({paused})});await refresh();showToast(state.source==="demo"?"Demo control updated. Your paper account is unchanged.":paused?"New entries paused.":"New entries resumed.");}catch(error){showToast(error.message);}
 });
 document.addEventListener("change",event=>{if(event.target.id==="market-provider")marketForm.provider=event.target.value;});
-document.addEventListener("input",event=>{if(event.target.id==="market-symbol")marketForm.symbol=event.target.value;if(event.target.id==="table-search"){state.search=event.target.value;render();}});
+document.addEventListener("input",event=>{if(event.target.id==="market-symbol")marketForm.symbol=event.target.value;if(event.target.id==="breeze-account")marketForm.breezeAccount=event.target.value;if(event.target.id==="table-search"){state.search=event.target.value;render();}});
 document.addEventListener("click",async event=>{
   const target=event.target.closest("button,a");if(!target)return;
   if(target.dataset.view){navigate(target.dataset.view);return;}
@@ -267,7 +268,7 @@ document.addEventListener("click",async event=>{
     if (state.source !== "account" || marketForm.busy) return;
     marketForm.busy = true; render();
     try {
-      const login = await api("/auth/breeze/start", {method:"POST"});
+      const login = await api("/auth/breeze/start", {method:"POST", body:JSON.stringify({account_id:marketForm.breezeAccount.trim()})});
       const destination = new URL(login.login_url);
       if (destination.origin !== "https://api.icicidirect.com" || destination.pathname !== "/apiuser/login") throw new Error("Invalid Breeze login address.");
       location.assign(destination.href);
@@ -336,5 +337,5 @@ document.addEventListener("click",async event=>{
   }
 });
 window.addEventListener("hashchange",()=>{const view=location.hash.slice(1);if(views[view]&&view!==state.view)navigate(view);});
-async function init(){const result=new URLSearchParams(location.search).get("breeze");if(result){marketForm.result=result==="connected"?"Breeze session saved. The worker will reconnect automatically. Fresh quotes still require an open market.":"Breeze login was not saved. Start Connect Breeze again and use your linked ICICIdirect account. Check your app’s Redirect URL if this continues.";history.replaceState(null,"",location.pathname+"#system");}state.view=views[location.hash.slice(1)]?location.hash.slice(1):"overview";render();try{const response=await fetch("/auth/session",{credentials:"same-origin",cache:"no-store"});if(response.ok){const session=await response.json();if(session.authenticated){state.authenticated=true;state.csrf=session.csrf_token;await switchSource("account");}}}catch{}setInterval(()=>{if(state.source==="account"&&!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement?.matches("#market-symbol, #market-provider"))refresh();},5000);}
+async function init(){const result=new URLSearchParams(location.search).get("breeze");if(result){marketForm.result=result==="connected"?"Breeze session saved. The worker will reconnect automatically. Fresh quotes still require an open market.":"Breeze login was not saved. Start Connect Breeze again and use your linked ICICIdirect account. Check your app’s Redirect URL if this continues.";history.replaceState(null,"",location.pathname+"#system");}state.view=views[location.hash.slice(1)]?location.hash.slice(1):"overview";render();try{const response=await fetch("/auth/session",{credentials:"same-origin",cache:"no-store"});if(response.ok){const session=await response.json();if(session.authenticated){state.authenticated=true;state.csrf=session.csrf_token;await switchSource("account");}}}catch{}setInterval(()=>{if(state.source==="account"&&!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement?.matches("#market-symbol, #market-provider, #breeze-account"))refresh();},5000);}
 init();

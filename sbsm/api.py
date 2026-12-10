@@ -93,11 +93,15 @@ def create_app(settings=None, database=None, calendar=None, clock=now_ms):
         response.delete_cookie(COOKIE, path="/", httponly=True, secure=settings.session_cookie_secure, samesite="strict")
         return {"authenticated": False}
 
+    class BreezeLoginStart(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        account_id: str = Field(default="", max_length=40, pattern=r"^[A-Za-z0-9]*$")
+
     @app.post("/auth/breeze/start", dependencies=[Depends(admin)])
-    def breeze_login_start(response: Response):
+    def breeze_login_start(response: Response, options: BreezeLoginStart = BreezeLoginStart()):
         from . import breeze_auth
         try:
-            nonce, url = breeze_auth.begin(settings, db, clock())
+            nonce, url = breeze_auth.begin(settings, db, clock(), options.account_id)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         response.set_cookie(breeze_auth.FLOW_COOKIE, nonce, max_age=600, httponly=True,

@@ -77,3 +77,8 @@ def test_breeze_feed_keeps_postgres_accounting(postgres_system, tmp_path):
 def test_breeze_daily_login_isolated_postgres(postgres_system, monkeypatch):
     from test_breeze_auth import test_daily_login_encrypted_shared_restart_safe_no_accounting_changes
     test_daily_login_encrypted_shared_restart_safe_no_accounting_changes(postgres_system, monkeypatch)
+
+
+def test_breeze_callback_claim_isolated_postgres(postgres_system, monkeypatch):
+    from test_breeze_auth import test_simultaneous_callbacks_commit_only_once
+    test_simultaneous_callbacks_commit_only_once(postgres_system, monkeypatch)

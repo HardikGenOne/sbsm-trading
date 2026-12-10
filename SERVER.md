@@ -381,9 +381,12 @@ This does not select a different provider, place live orders or modify positions
 Breeze still requires daily interactive login; this is not unattended renewal.
 The Dhan renewal manager cannot renew Breeze sessions. Sessions are treated as
 expired at the next IST midnight; broker rejection can require login sooner.
-The existing valid Render session pins the account on the first Connect click.
-If that initial seed has already expired, replace it once with a valid session
-before first connection. Thereafter the pinned account survives expired sessions
+On first connection, enter your ICICIdirect user ID in the dashboard; alternatively
+an existing valid Render session can establish that pin. The user ID is accepted
+only through the authenticated, CSRF-protected start request, never from the
+callback. A successful login must match that ID. A typo can be corrected before
+the first successful login; an already verified account cannot be silently changed.
+Thereafter the pinned account survives expired sessions
 and restarts. A saved session takes precedence over the old Render seed; expiry,
 wrong app or decryption failure never silently restores that seed. Do not set
 `SBSM_FEED_MODE=breeze` expecting it to override an existing saved provider:
@@ -430,8 +433,8 @@ References (verified 11 December 2026):
 Daily-login security: authenticated/CSRF-protected start creates a ten-minute,
 one-use hashed challenge, sent only in an HttpOnly SameSite=Lax callback cookie.
 Breeze does not document OAuth state echoing, so no such behavior is assumed.
-Returned sessions must match the broker account verified from the existing
-administrator-configured seed. Wrong accounts, expired/replayed callbacks and
+Returned sessions must match the account specified by the administrator at
+login start or verified from the existing administrator-configured seed. Wrong accounts, expired/replayed callbacks and
 callbacks superseded by a newer login are rejected. Secrets are encrypted using
 the existing server key; login/credential tables are excluded from generic APIs
 and unavailable to the restricted webhook receiver. Broker HTTP never holds the

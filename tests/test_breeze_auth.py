@@ -150,3 +150,46 @@ def test_slow_bootstrap_does_not_restore_seed_after_another_login(system, monkey
     monkeypatch.setattr(auth, 'verify_session', slow_verify)
     auth.begin(engine.settings, engine.db, clock())
     assert auth.effective_settings(engine.settings, engine.db, clock()).breeze_session_token.get_secret_value() == 'new-session'
+
+
+def test_first_link_from_authenticated_account_id_needs_no_valid_render_session(system, monkeypatch):
+    engine, clock, calendar = system; configure(engine)
+    engine.settings.breeze_session_token = SecretStr('expired')
+    monkeypatch.setattr(auth, 'verify_session', lambda *_: pytest.fail('old seed must not be used'))
+    app = create_app(engine.settings, engine.db, calendar, clock)
+    with TestClient(app) as c:
+        headers={'Authorization':'Bearer '+'a'*40}
+        response=c.post('/auth/breeze/start',headers=headers,json={'account_id':'TYPO'})
+        assert response.status_code == 200
+        response=c.post('/auth/breeze/start',headers=headers,json={'account_id':'expected'})
+        assert response.status_code == 200
+        assert auth.effective_settings(engine.settings,engine.db,clock()).breeze_session_token.get_secret_value() == ''
+        monkeypatch.setattr(auth, 'verify_session', verify)
+        response=c.get('/auth/breeze/callback?API_Session=new-session',follow_redirects=False)
+        assert 'connected' in response.headers['location']
+        assert auth.health(engine.settings,engine.db,clock())['account_linked']
+        # Specifying another ID after the link cannot replace the pinned account.
+        nonce,_=auth.begin(engine.settings,engine.db,clock(),'OTHER')
+        with pytest.raises(ValueError):auth.complete(engine.settings,engine.db,nonce,'wrong-account',clock())
+        assert auth.effective_settings(engine.settings,engine.db,clock()).breeze_session_token.get_secret_value() == 'new-session'
+
+
+def test_simultaneous_callbacks_commit_only_once(system, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    engine, clock, _=system;configure(engine)
+    monkeypatch.setattr(auth,'verify_session',verify)
+    nonce,_=auth.begin(engine.settings,engine.db,clock(),'EXPECTED')
+    ready=Barrier(2)
+    def simultaneous_verify(settings, token):
+        ready.wait(timeout=5)
+        return verify(settings,token)
+    monkeypatch.setattr(auth,'verify_session',simultaneous_verify)
+    def finish():
+        try:
+            auth.complete(engine.settings,engine.db,nonce,'new-session',clock())
+            return 'saved'
+        except ValueError:
+            return 'rejected'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(lambda _:finish(),range(2)))==['rejected','saved']

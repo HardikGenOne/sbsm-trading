@@ -92,37 +92,45 @@ def health(settings, db, now):
         row = session.get(BreezeCredential, 1)
         ready = bool(row and row.app_fingerprint == app_identity(settings) and row.expires_ms > now)
         return {'login_available': bool(settings.breeze_api_key.get_secret_value() and settings.breeze_api_secret.get_secret_value() and settings.broker_token_key.get_secret_value()),
-                'saved_session': ready, 'updated_ms': row.updated_ms if row else None,
+                'account_linked': bool(row and row.encrypted_token), 'saved_session': ready, 'updated_ms': row.updated_ms if row else None,
                 'expires_ms': row.expires_ms if row else None}
 
 
-def begin(settings, db, now):
+def begin(settings, db, now, account_id=""):
     crypt = cipher(settings)
     if not settings.breeze_api_key.get_secret_value() or not settings.breeze_api_secret.get_secret_value():
         raise ValueError('Configure the Breeze API key and secret on the server first.')
     app = app_identity(settings)
     with db.read() as session:
         row = session.get(BreezeCredential, 1)
-        pinned = row.account_fingerprint if row and row.app_fingerprint == app else None
+        pinned = row.account_fingerprint if row and row.encrypted_token and row.app_fingerprint == app else None
     if pinned is None:
         seed = settings.breeze_session_token.get_secret_value()
-        if not seed:
-            raise ValueError('A verified initial Breeze session is required once to pin your ICICIdirect account.')
-        account = verify_session(settings, seed)
-        # Pin identity from the existing, administrator-configured session, never
-        # from an unsolicited login callback. Key rotation must keep that account.
+        # A first-time account ID comes only from the authenticated, CSRF-
+        # protected dashboard POST, never from the broker callback/query string.
+        if account_id:
+            if not account_id.isascii() or not account_id.isalnum() or len(account_id) > 40:
+                raise ValueError('Enter your ICICIdirect user ID, using letters and numbers only.')
+            account, seed = digest(account_id.upper()), ''
+        else:
+            try:
+                account = verify_session(settings, seed)
+            except ValueError:
+                raise ValueError('Enter your ICICIdirect user ID once, then Connect Breeze. Your current initial session could not be verified.') from None
+        # Pin from an admin-supplied ID or verified configured session, never
+        # an unsolicited callback. Key rotation must keep a verified account.
         try:
             with Session(db.engine) as session, session.begin():
                 row = session.get(BreezeCredential, 1, with_for_update=True)
-                if row and row.account_fingerprint != account:
+                if row and row.encrypted_token and row.account_fingerprint != account:
                     raise ValueError('Breeze account differs from the previously linked account.')
                 if not row:
                     row = BreezeCredential(id=1)
                     session.add(row)
-                if row.app_fingerprint != app:
+                if row.app_fingerprint != app or not row.encrypted_token:
                     row.app_fingerprint, row.account_fingerprint = app, account
-                    row.encrypted_token = crypt.encrypt(seed.encode()).decode()
-                    row.updated_ms, row.expires_ms = now, session_expiry(now)
+                    row.encrypted_token = crypt.encrypt(seed.encode()).decode() if seed else ''
+                    row.updated_ms, row.expires_ms = now, session_expiry(now) if seed else 0
         except IntegrityError:
             # Another authenticated login established the pin concurrently.
             pass

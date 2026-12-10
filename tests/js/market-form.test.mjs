@@ -102,3 +102,11 @@ test('Breeze stream setup message is shown when no quote is available',async()=>
   assert.match(ctx.html,/without a Render redeploy/);
   assert.match(ctx.html,/https:\/\/sbsm-trading.vercel.app\/auth\/breeze\/callback/);
 });
+
+ test('unlinked Breeze shows one-time account ID field and linked accounts hide it',()=>{
+  const ctx=context(()=>{});
+  vm.runInContext('html=marketDataCard({providers:{breeze:true},feed_mode:"breeze",breeze_session:{account_linked:false}})',ctx);
+  assert.match(ctx.html,/id="breeze-account"/);
+  vm.runInContext('html=marketDataCard({providers:{breeze:true},feed_mode:"breeze",breeze_session:{account_linked:true}})',ctx);
+  assert.doesNotMatch(ctx.html,/id="breeze-account"/);
+});
